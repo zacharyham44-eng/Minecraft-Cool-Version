@@ -43,6 +43,16 @@ export const RECIPES: Recipe[] = [
     { itemId: BlockId.Chest, count: 1 },
   ),
   shaped(
+    "door",
+    3,
+    [
+      [BlockId.Planks, BlockId.Planks],
+      [BlockId.Planks, BlockId.Planks],
+      [BlockId.Planks, BlockId.Planks],
+    ],
+    { itemId: BlockId.Door, count: 3 },
+  ),
+  shaped(
     "furnace",
     3,
     [
@@ -51,6 +61,15 @@ export const RECIPES: Recipe[] = [
       [BlockId.Cobblestone, BlockId.Cobblestone, BlockId.Cobblestone],
     ],
     { itemId: BlockId.Furnace, count: 1 },
+  ),
+  shaped(
+    "bed",
+    3,
+    [
+      [BlockId.Wool, BlockId.Wool, BlockId.Wool],
+      [BlockId.Planks, BlockId.Planks, BlockId.Planks],
+    ],
+    { itemId: BlockId.Bed, count: 1 },
   ),
   shaped("torch", 2, [[BlockId.Coal], [BlockId.Stick]], { itemId: BlockId.Torch, count: 4 }),
   shaped(

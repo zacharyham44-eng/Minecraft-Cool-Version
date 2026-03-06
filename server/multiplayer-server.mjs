@@ -140,6 +140,19 @@ wss.on("connection", (socket) => {
         joinedRoom.blockChanges.splice(0, joinedRoom.blockChanges.length - 5000);
       }
       broadcast(joinedRoom, { type: "block_update", x: message.x, y: message.y, z: message.z, blockId: message.blockId }, joinedPlayerId);
+      return;
+    }
+
+    if (message.type === "player_hit") {
+      const target = joinedRoom.players.get(String(message.targetPlayerId));
+      if (!target) {
+        return;
+      }
+      send(target.socket, {
+        type: "player_hit",
+        attackerPlayerId: joinedPlayerId,
+        damage: Number(message.damage || 1),
+      });
     }
   });
 

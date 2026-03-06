@@ -76,6 +76,101 @@ select {
   text-shadow: 2px 2px 0 #000000;
 }
 
+.hud-meters {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.hud-meter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.heart,
+.hunger {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+}
+
+.heart::before,
+.heart::after,
+.hunger::before,
+.hunger::after {
+  content: "";
+  position: absolute;
+}
+
+.heart::before,
+.heart::after {
+  width: 8px;
+  height: 12px;
+  top: 0;
+  border-radius: 8px 8px 0 0;
+  transform-origin: bottom center;
+}
+
+.heart::before {
+  left: 1px;
+  transform: rotate(-45deg);
+}
+
+.heart::after {
+  right: 1px;
+  transform: rotate(45deg);
+}
+
+.heart-full::before,
+.heart-full::after {
+  background: #ff5b63;
+}
+
+.heart-half::before {
+  background: #ff5b63;
+}
+
+.heart-half::after {
+  background: #481218;
+}
+
+.heart-empty::before,
+.heart-empty::after {
+  background: #481218;
+}
+
+.hunger::before {
+  left: 1px;
+  top: 3px;
+  width: 10px;
+  height: 8px;
+  background: currentColor;
+  clip-path: polygon(0 50%, 30% 0, 100% 0, 70% 50%, 100% 100%, 30% 100%);
+}
+
+.hunger::after {
+  right: 0;
+  top: 0;
+  width: 6px;
+  height: 6px;
+  background: #f6d87a;
+  border-radius: 50%;
+}
+
+.hunger {
+  color: #4d2a16;
+}
+
+.hunger-full {
+  color: #c77a30;
+}
+
+.hunger-half {
+  background: linear-gradient(90deg, transparent 50%, rgba(0, 0, 0, 0.4) 50%);
+}
+
 .hotbar {
   display: grid;
   grid-template-columns: repeat(9, var(--slot-size));

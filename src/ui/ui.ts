@@ -87,6 +87,15 @@ function slotMarkup(slot: InventorySlot, selected = false, big = false): string 
   `;
 }
 
+function meterMarkup(value: number, kind: "heart" | "hunger"): string {
+  const full = Math.floor(value / 2);
+  const half = value % 2 >= 1 ? 1 : 0;
+  return Array.from({ length: 10 }, (_, index) => {
+    const state = index < full ? "full" : index === full && half ? "half" : "empty";
+    return `<span class="${kind} ${kind}-${state}"></span>`;
+  }).join("");
+}
+
 export class GameUi {
   readonly root: HTMLDivElement;
   readonly hud: HTMLDivElement;
@@ -222,12 +231,14 @@ export class GameUi {
         ? `${this.state.targetedBlockName} ${this.state.targetedPosition ?? ""}`.trim()
         : "No target";
     this.status.innerHTML = `
-      <div>Health: ${this.state.health.toFixed(0)} / 20</div>
-      <div>Hunger: ${this.state.hunger.toFixed(0)} / 20</div>
+      <div class="hud-meters">
+        <div class="hud-meter-row hearts-row">${meterMarkup(Math.round(this.state.health), "heart")}</div>
+        <div class="hud-meter-row hunger-row">${meterMarkup(Math.round(this.state.hunger), "hunger")}</div>
+      </div>
       <div>Target: ${target}</div>
       <div>Objective: ${this.state.objectiveText}</div>
       <div>Multiplayer: ${this.state.multiplayer.status}</div>
-      <div>WASD move, left click mine/attack, right click use/place, E inventory</div>
+      <div>WASD move, left click mine/attack, right click use/place, Ctrl crouch, E inventory</div>
     `;
   }
 

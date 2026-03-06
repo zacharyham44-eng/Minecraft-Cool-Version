@@ -50,6 +50,9 @@ export const enum BlockId {
   CookedBeef = 38,
   CookedChicken = 39,
   BossTrophy = 40,
+  Door = 41,
+  Wool = 42,
+  Bed = 43,
 }
 
 export type FaceKey = "top" | "bottom" | "side";
@@ -604,6 +607,45 @@ const defs: Record<BlockId, BlockDefinition> = {
     color: "#f7b63d",
     textures: { top: "boss_trophy", bottom: "boss_trophy", side: "boss_trophy" },
   }),
+  [BlockId.Door]: def({
+    id: BlockId.Door,
+    name: "Oak Door",
+    solid: true,
+    transparent: false,
+    placeable: true,
+    stackSize: 64,
+    drops: BlockId.Door,
+    color: "#9e6a35",
+    textures: { top: "door", bottom: "door", side: "door" },
+    hardness: 1.5,
+    preferredTool: "axe",
+  }),
+  [BlockId.Wool]: def({
+    id: BlockId.Wool,
+    name: "White Wool",
+    solid: true,
+    transparent: false,
+    placeable: true,
+    stackSize: 64,
+    drops: BlockId.Wool,
+    color: "#f4f4f0",
+    textures: { top: "wool", bottom: "wool", side: "wool" },
+    hardness: 0.8,
+    preferredTool: "none",
+  }),
+  [BlockId.Bed]: def({
+    id: BlockId.Bed,
+    name: "Red Bed",
+    solid: true,
+    transparent: false,
+    placeable: true,
+    stackSize: 1,
+    drops: BlockId.Bed,
+    color: "#b94840",
+    textures: { top: "bed", bottom: "bed", side: "bed" },
+    hardness: 0.8,
+    preferredTool: "axe",
+  }),
 };
 
 export const BLOCK_DEFS = defs;
@@ -659,6 +701,9 @@ const tileNames = [
   "cooked_beef",
   "cooked_chicken",
   "boss_trophy",
+  "door",
+  "wool",
+  "bed",
 ] as const;
 
 type TileName = (typeof tileNames)[number];
@@ -1081,6 +1126,38 @@ function buildAtlasCanvas(): HTMLCanvasElement {
         ctx.fillRect(x + 5, y + 8, 6, 3);
         ctx.fillStyle = "#8a5514";
         ctx.fillRect(x + 7, y + 11, 2, 3);
+        break;
+      case "door":
+        fillNoiseRect(ctx, x, y, TILE_SIZE, "#9c6a36", "#7c5125", 0.12);
+        ctx.strokeStyle = "#5a3614";
+        ctx.strokeRect(x + 2, y + 1, 12, 14);
+        ctx.fillStyle = "#c99858";
+        ctx.fillRect(x + 4, y + 3, 8, 3);
+        ctx.fillRect(x + 4, y + 8, 8, 5);
+        ctx.fillStyle = "#f0d183";
+        ctx.fillRect(x + 10, y + 9, 1, 1);
+        break;
+      case "wool":
+        fillNoiseRect(ctx, x, y, TILE_SIZE, "#f4f4f0", "#ddddda", 0.08);
+        ctx.strokeStyle = "#ecece7";
+        ctx.beginPath();
+        ctx.moveTo(x + 3, y + 4);
+        ctx.lineTo(x + 13, y + 4);
+        ctx.moveTo(x + 2, y + 8);
+        ctx.lineTo(x + 14, y + 8);
+        ctx.moveTo(x + 3, y + 12);
+        ctx.lineTo(x + 13, y + 12);
+        ctx.stroke();
+        break;
+      case "bed":
+        ctx.clearRect(x, y, TILE_SIZE, TILE_SIZE);
+        ctx.fillStyle = "#bf4740";
+        ctx.fillRect(x + 2, y + 3, 12, 6);
+        ctx.fillStyle = "#f3f3f3";
+        ctx.fillRect(x + 2, y + 3, 4, 6);
+        ctx.fillStyle = "#6f3c17";
+        ctx.fillRect(x + 3, y + 10, 1, 4);
+        ctx.fillRect(x + 12, y + 10, 1, 4);
         break;
     }
   });

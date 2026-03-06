@@ -30,6 +30,7 @@ type ClientEvents = {
   onPlayerLeft: (playerId: string) => void;
   onPlayerState: (playerId: string, state: Omit<RemotePlayerState, "id" | "name">) => void;
   onBlockUpdate: (update: { x: number; y: number; z: number; blockId: number }) => void;
+  onPlayerHit: (payload: { attackerPlayerId: string; damage: number }) => void;
 };
 
 export class MultiplayerClient {
@@ -78,6 +79,9 @@ export class MultiplayerClient {
         case "block_update":
           this.events.onBlockUpdate(message);
           break;
+        case "player_hit":
+          this.events.onPlayerHit(message);
+          break;
       }
     });
   }
@@ -93,5 +97,9 @@ export class MultiplayerClient {
 
   sendBlockUpdate(x: number, y: number, z: number, blockId: number): void {
     this.socket?.send(JSON.stringify({ type: "block_update", x, y, z, blockId }));
+  }
+
+  sendPlayerHit(targetPlayerId: string, damage: number): void {
+    this.socket?.send(JSON.stringify({ type: "player_hit", targetPlayerId, damage }));
   }
 }

@@ -1,5 +1,5 @@
 import { BlockId, CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from "../../blocks";
-type Biome = "desert" | "plains" | "forest" | "snow";
+type Biome = "ocean" | "desert" | "plains" | "forest" | "snow";
 
 
 export type ChunkGenerationResult = {
@@ -111,8 +111,11 @@ export function voxelIndex(x: number, y: number, z: number): number {
   return y * CHUNK_SIZE * CHUNK_SIZE + z * CHUNK_SIZE + x;
 }
 
-function sampleBiome(seed: number, worldX: number, worldZ: number, temperature: number, moisture: number): Biome {
+function sampleBiome(seed: number, worldX: number, worldZ: number, temperature: number, moisture: number, continental: number): Biome {
   const largeScale = fbm2(seed + 6300, worldX * 0.004, worldZ * 0.004, 3, 2.0, 0.5);
+  if (continental < 0.34 || (continental < 0.4 && moisture > 0.56)) {
+    return "ocean";
+  }
   if (temperature < 0.3 || largeScale > 0.76) {
     return "snow";
   }
@@ -131,6 +134,8 @@ function pickSurfaceBlock(height: number, biome: Biome): BlockId {
   }
 
   switch (biome) {
+    case "ocean":
+      return BlockId.Sand;
     case "desert":
       return BlockId.Sand;
     case "snow":
@@ -138,6 +143,58 @@ function pickSurfaceBlock(height: number, biome: Biome): BlockId {
     default:
       return BlockId.Grass;
   }
+}
+
+function maybePlaceVillageHouse(
+  voxels: Uint8Array,
+  localX: number,
+  baseY: number,
+  localZ: number,
+  seed: number,
+  worldX: number,
+  worldZ: number,
+  biome: Biome,
+): void {
+  if (biome !== "plains" || baseY <= SEA_LEVEL + 1 || baseY >= WORLD_HEIGHT - 7) {
+    return;
+  }
+  if (localX < 3 || localX > CHUNK_SIZE - 4 || localZ < 3 || localZ > CHUNK_SIZE - 4) {
+    return;
+  }
+  if (hash2(seed + 9000, Math.floor(worldX / 8), Math.floor(worldZ / 8)) < 0.985) {
+    return;
+  }
+
+  for (let ox = -2; ox <= 2; ox += 1) {
+    for (let oz = -2; oz <= 2; oz += 1) {
+      voxels[voxelIndex(localX + ox, baseY, localZ + oz)] = BlockId.Cobblestone;
+    }
+  }
+
+  for (let y = 1; y <= 3; y += 1) {
+    for (let ox = -2; ox <= 2; ox += 1) {
+      for (let oz = -2; oz <= 2; oz += 1) {
+        const edge = Math.abs(ox) === 2 || Math.abs(oz) === 2;
+        const index = voxelIndex(localX + ox, baseY + y, localZ + oz);
+        if (edge) {
+          voxels[index] = Math.abs(ox) === 2 && Math.abs(oz) === 2 ? BlockId.Log : BlockId.Planks;
+        } else {
+          voxels[index] = BlockId.Air;
+        }
+      }
+    }
+  }
+
+  for (let ox = -2; ox <= 2; ox += 1) {
+    for (let oz = -2; oz <= 2; oz += 1) {
+      voxels[voxelIndex(localX + ox, baseY + 4, localZ + oz)] = BlockId.Planks;
+    }
+  }
+
+  voxels[voxelIndex(localX, baseY + 1, localZ + 2)] = BlockId.Door;
+  voxels[voxelIndex(localX, baseY + 2, localZ + 2)] = BlockId.Air;
+  voxels[voxelIndex(localX + 1, baseY + 1, localZ)] = BlockId.Chest;
+  voxels[voxelIndex(localX - 1, baseY + 1, localZ)] = BlockId.Bed;
 }
 
 function pickStoneVariant(seed: number, worldX: number, y: number, worldZ: number): BlockId {
@@ -217,14 +274,16 @@ export function generateChunk(chunkX: number, chunkZ: number, seed: number): Chu
       const hills = fbm2(seed + 1000, worldX * 0.025, worldZ * 0.025, 3, 2.0, 0.55);
       const moisture = fbm2(seed + 2000, worldX * 0.02, worldZ * 0.02, 3, 2.1, 0.55);
       const temperature = fbm2(seed + 2600, worldX * 0.016, worldZ * 0.016, 3, 2.0, 0.55);
-      const biome = sampleBiome(seed, worldX, worldZ, temperature, moisture);
+      const biome = sampleBiome(seed, worldX, worldZ, temperature, moisture, continental);
       const riverNoise = Math.abs(fbm2(seed + 3400, worldX * 0.01, worldZ * 0.01, 2, 2.0, 0.5) - 0.5);
       const riverDepth = riverNoise < 0.035 ? Math.round((0.035 - riverNoise) * 180) : 0;
-      const biomeOffset = biome === "desert" ? -1 : biome === "forest" ? 2 : biome === "snow" ? 5 : 0;
-      const baseHeight = Math.floor(16 + continental * 20 + hills * 12 + biomeOffset - riverDepth);
+      const lakeNoise = fbm2(seed + 6800, worldX * 0.013, worldZ * 0.013, 2, 2.0, 0.5);
+      const lakeDepth = lakeNoise > 0.76 && biome !== "ocean" ? Math.round((lakeNoise - 0.76) * 22) : 0;
+      const biomeOffset = biome === "ocean" ? -12 : biome === "desert" ? -1 : biome === "forest" ? 2 : biome === "snow" ? 5 : 0;
+      const baseHeight = Math.floor(16 + continental * 20 + hills * 12 + biomeOffset - riverDepth - lakeDepth);
       const height = Math.max(5, Math.min(WORLD_HEIGHT - 8, baseHeight));
       const surface = pickSurfaceBlock(height, biome);
-      const shouldFlood = height < SEA_LEVEL || riverDepth > 0;
+      const shouldFlood = biome === "ocean" || height < SEA_LEVEL || riverDepth > 0 || lakeDepth > 0;
 
       for (let y = 0; y < WORLD_HEIGHT; y += 1) {
         const index = voxelIndex(localX, y, localZ);
@@ -257,6 +316,7 @@ export function generateChunk(chunkX: number, chunkZ: number, seed: number): Chu
       if (surface === BlockId.Grass && (biome === "plains" || biome === "forest")) {
         maybePlaceTree(voxels, localX, height, localZ, seed, worldX, worldZ, biome);
       }
+      maybePlaceVillageHouse(voxels, localX, height, localZ, seed, worldX, worldZ, biome);
     }
   }
 

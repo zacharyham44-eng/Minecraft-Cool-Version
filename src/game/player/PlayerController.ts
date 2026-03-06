@@ -6,6 +6,7 @@ export type PlayerInputState = {
   strafe: number;
   jump: boolean;
   sprint: boolean;
+  crouch: boolean;
   mouseDeltaX: number;
   mouseDeltaY: number;
 };
@@ -30,6 +31,7 @@ export class PlayerController {
   readonly eyeHeight = 1.62;
   mouseSensitivity = 0.0022;
   private previousVerticalVelocity = 0;
+  private crouchBlend = 0;
 
   constructor(camera: THREE.PerspectiveCamera, spawn = new THREE.Vector3(0, 42, 0)) {
     this.camera = camera;
@@ -54,7 +56,9 @@ export class PlayerController {
   update(delta: number, input: PlayerInputState, isSolidAt: (x: number, y: number, z: number) => boolean): void {
     this.look(input);
 
-    const speed = input.sprint && this.state.hunger > 0 ? 7 : 4.5;
+    this.crouchBlend = THREE.MathUtils.damp(this.crouchBlend, input.crouch ? 1 : 0, 14, delta);
+    const baseSpeed = input.sprint && this.state.hunger > 0 ? 7 : 4.5;
+    const speed = input.crouch ? 1.9 : baseSpeed;
     const move = new THREE.Vector3(input.strafe, 0, -input.forward);
     if (move.lengthSq() > 0) {
       move.normalize();
@@ -117,7 +121,8 @@ export class PlayerController {
   }
 
   private syncCamera(): void {
-    this.camera.position.set(this.state.position.x, this.state.position.y + this.eyeHeight, this.state.position.z);
+    const crouchOffset = THREE.MathUtils.lerp(0, 0.34, this.crouchBlend);
+    this.camera.position.set(this.state.position.x, this.state.position.y + this.eyeHeight - crouchOffset, this.state.position.z);
     this.camera.rotation.order = "YXZ";
     this.camera.rotation.y = this.state.yaw;
     this.camera.rotation.x = this.state.pitch;

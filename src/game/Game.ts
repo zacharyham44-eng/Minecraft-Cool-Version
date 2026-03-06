@@ -58,7 +58,7 @@ type DroppedItem = {
 };
 
 type Mob = {
-  kind: "pig" | "cow" | "chicken" | "boss";
+  kind: "pig" | "cow" | "chicken" | "sheep" | "boss";
   group: THREE.Group;
   velocity: THREE.Vector3;
   direction: THREE.Vector3;
@@ -255,6 +255,7 @@ export class Game {
   private readonly chickenBodyMaterial = new THREE.MeshLambertMaterial({ color: "#faf7ef" });
   private readonly chickenBeakMaterial = new THREE.MeshLambertMaterial({ color: "#f0b13c" });
   private readonly chickenLegMaterial = new THREE.MeshLambertMaterial({ color: "#d6a245" });
+  private readonly sheepBodyMaterial = new THREE.MeshLambertMaterial({ color: "#f4f4f0" });
   private readonly bossBodyMaterial = new THREE.MeshLambertMaterial({ color: "#3a2d38", emissive: new THREE.Color("#1a0d12") });
   private readonly bossCoreMaterial = new THREE.MeshLambertMaterial({ color: "#ff7a1f", emissive: new THREE.Color("#662200") });
   private readonly multiplayer = new MultiplayerClient({
@@ -282,6 +283,10 @@ export class Game {
         blockId: update.blockId as BlockId,
       });
     },
+    onPlayerHit: ({ damage }) => {
+      this.player.hurt(damage);
+      this.refreshUi();
+    },
   });
 
   private world: World | null = null;
@@ -293,6 +298,7 @@ export class Game {
   private currentRecipe = findMatchingRecipe(this.craftGrid, 2);
   private targetHit: RaycastHit | null = null;
   private targetedMob: Mob | null = null;
+  private targetedRemotePlayerId: string | null = null;
   private paused = true;
   private inventoryOpen = false;
   private settingsOpen = false;
@@ -628,6 +634,7 @@ export class Game {
       strafe: (this.keyState.has("KeyD") ? 1 : 0) + (this.keyState.has("KeyA") ? -1 : 0),
       jump: this.keyState.has("Space"),
       sprint: this.keyState.has("ShiftLeft") || this.keyState.has("ShiftRight"),
+      crouch: this.keyState.has("ControlLeft") || this.keyState.has("ControlRight"),
       mouseDeltaX: this.pointerInput.x,
       mouseDeltaY: this.pointerInput.y,
     };
@@ -638,6 +645,10 @@ export class Game {
 
   private handlePrimaryAction(): void {
     if (this.tryAttackTargetedMob()) {
+      this.resetMining();
+      return;
+    }
+    if (this.tryAttackTargetedPlayer()) {
       this.resetMining();
       return;
     }
@@ -763,7 +774,12 @@ export class Game {
     const direction = this.player.getViewDirection();
     this.targetHit = voxelRaycast(origin, direction, PLAYER_REACH, (x, y, z) => this.world!.getBlock(x, y, z));
     this.targetedMob = this.raycastMob(origin, direction, PLAYER_REACH);
+    this.targetedRemotePlayerId = this.raycastRemotePlayer(origin, direction, PLAYER_REACH);
     if (this.targetedMob) {
+      this.highlight.visible = false;
+      return;
+    }
+    if (this.targetedRemotePlayerId) {
       this.highlight.visible = false;
       return;
     }
@@ -851,6 +867,62 @@ export class Game {
       }
     }
 
+    return true;
+  }
+
+  private raycastRemotePlayer(origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number): string | null {
+    let nearest: { playerId: string; distance: number } | null = null;
+    const normalizedDirection = direction.clone().normalize();
+
+    for (const [playerId, player] of this.remotePlayers.entries()) {
+      const center = player.position.clone().add(new THREE.Vector3(0, 1.05, 0));
+      const toPlayer = center.clone().sub(origin);
+      const projected = toPlayer.dot(normalizedDirection);
+      if (projected <= 0 || projected > maxDistance) {
+        continue;
+      }
+      const closestPoint = origin.clone().addScaledVector(normalizedDirection, projected);
+      const distanceToRay = center.distanceTo(closestPoint);
+      if (distanceToRay > 0.7) {
+        continue;
+      }
+      if (!nearest || projected < nearest.distance) {
+        nearest = { playerId, distance: projected };
+      }
+    }
+
+    if (!nearest) {
+      return null;
+    }
+
+    if (this.targetHit) {
+      const blockDistance = this.targetHit.position.clone().addScalar(0.5).distanceTo(origin);
+      if (blockDistance < nearest.distance) {
+        return null;
+      }
+    }
+
+    return nearest.playerId;
+  }
+
+  private tryAttackTargetedPlayer(): boolean {
+    if (!this.targetedRemotePlayerId || this.attackCooldown > 0) {
+      return false;
+    }
+
+    this.attackCooldown = 0.35;
+    const selectedItem = getSelectedSlot(this.inventory).itemId;
+    const attackDamage = selectedItem ? getBlockDef(selectedItem).attackDamage ?? 1 : 1;
+    this.multiplayer.sendPlayerHit(this.targetedRemotePlayerId, attackDamage);
+    const remote = this.remotePlayers.get(this.targetedRemotePlayerId);
+    if (remote) {
+      remote.children.forEach((child) => {
+        if (child instanceof THREE.Mesh && !Array.isArray(child.material)) {
+          child.material.emissive?.setHex(0xaa4444);
+          window.setTimeout(() => child.material.emissive?.setHex(0x000000), 140);
+        }
+      });
+    }
     return true;
   }
 
@@ -1067,11 +1139,35 @@ export class Game {
     }
     this.world.setBlock(x, y, z, BlockId.Air, true);
     this.multiplayer.sendBlockUpdate(x, y, z, BlockId.Air);
+    if (brokenBlock === BlockId.Chest) {
+      this.spawnChestLoot(new THREE.Vector3(x + 0.5, y + 0.35, z + 0.5));
+    }
     const drop = BLOCK_DEFS[brokenBlock].drops;
     if (drop !== BlockId.Air) {
       this.spawnDroppedItem(drop, 1, new THREE.Vector3(x + 0.5, y + 0.35, z + 0.5));
     }
     this.resetMining();
+  }
+
+  private spawnChestLoot(position: THREE.Vector3): void {
+    const lootTable: { itemId: BlockId; min: number; max: number; chance: number }[] = [
+      { itemId: BlockId.Apple, min: 1, max: 3, chance: 0.55 },
+      { itemId: BlockId.Coal, min: 1, max: 4, chance: 0.48 },
+      { itemId: BlockId.IronIngot, min: 1, max: 2, chance: 0.34 },
+      { itemId: BlockId.Wool, min: 1, max: 3, chance: 0.4 },
+      { itemId: BlockId.Stick, min: 2, max: 5, chance: 0.45 },
+    ];
+
+    lootTable.forEach((entry) => {
+      if (Math.random() <= entry.chance) {
+        const count = entry.min + Math.floor(Math.random() * (entry.max - entry.min + 1));
+        this.spawnDroppedItem(
+          entry.itemId,
+          count,
+          position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.2, (Math.random() - 0.5) * 0.4)),
+        );
+      }
+    });
   }
 
   private placeSelectedBlock(): void {
@@ -1335,7 +1431,14 @@ export class Game {
 
       const spawn = new THREE.Vector3(x + 0.5, y, z + 0.5);
       const roll = Math.random();
-      const mob = roll < 0.4 ? this.createPigMob(spawn) : roll < 0.75 ? this.createCowMob(spawn) : this.createChickenMob(spawn);
+      const mob =
+        roll < 0.28
+          ? this.createPigMob(spawn)
+          : roll < 0.52
+            ? this.createCowMob(spawn)
+            : roll < 0.76
+              ? this.createChickenMob(spawn)
+              : this.createSheepMob(spawn);
       this.scene.add(mob.group);
       this.mobs.push(mob);
       return;
@@ -1490,6 +1593,52 @@ export class Game {
       ],
       attackDamage: 0,
       speed: 1.2,
+      followRange: 0,
+      isBoss: false,
+      attackCooldown: 0,
+    };
+  }
+
+  private createSheepMob(position: THREE.Vector3): Mob {
+    const group = new THREE.Group();
+    const bodyMaterial = this.sheepBodyMaterial.clone();
+    const faceMaterial = this.pigLegMaterial.clone();
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.86, 1.28), bodyMaterial);
+    body.position.set(0, 0.96, 0);
+    group.add(body);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.52), faceMaterial);
+    head.position.set(0, 0.9, 0.8);
+    group.add(head);
+
+    [
+      [-0.28, -0.38],
+      [0.28, -0.38],
+      [-0.28, 0.38],
+      [0.28, 0.38],
+    ].forEach(([x, z]) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.16), faceMaterial);
+      leg.position.set(x, 0.36, z);
+      group.add(leg);
+    });
+
+    const angle = Math.random() * Math.PI * 2;
+    group.position.copy(position);
+    return {
+      kind: "sheep",
+      group,
+      velocity: new THREE.Vector3(),
+      direction: new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)),
+      wanderTimer: 0.8 + Math.random() * 2.5,
+      health: 8,
+      hurtTimer: 0,
+      hitRadius: 0.8,
+      materials: [bodyMaterial, faceMaterial],
+      name: "Sheep",
+      drops: [{ itemId: BlockId.Wool, min: 1, max: 2 }],
+      attackDamage: 0,
+      speed: 1.05,
       followRange: 0,
       isBoss: false,
       attackCooldown: 0,
@@ -1878,6 +2027,7 @@ export class Game {
       return;
     }
     const mesh = this.createRemotePlayerMesh();
+    mesh.userData.playerName = player.name;
     this.remotePlayers.set(player.id, mesh);
     this.scene.add(mesh);
     this.updateRemotePlayerState(player.id, player.position, player.yaw);
@@ -1885,24 +2035,29 @@ export class Game {
 
   private createRemotePlayerMesh(): THREE.Group {
     const group = new THREE.Group();
-    const skin = new THREE.MeshLambertMaterial({ color: "#c69067" });
-    const shirt = new THREE.MeshLambertMaterial({ color: "#57a9de" });
-    const pants = new THREE.MeshLambertMaterial({ color: "#3052a6" });
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), skin);
-    head.position.set(0, 1.65, 0);
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.7, 0.24), shirt);
-    torso.position.set(0, 1.1, 0);
+    const skin = new THREE.MeshLambertMaterial({ color: "#c69067", emissive: new THREE.Color("#151515") });
+    const shirt = new THREE.MeshLambertMaterial({ color: "#57a9de", emissive: new THREE.Color("#101820") });
+    const pants = new THREE.MeshLambertMaterial({ color: "#3052a6", emissive: new THREE.Color("#0c1020") });
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), skin);
+    head.position.set(0, 1.72, 0);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.84, 0.32), shirt);
+    torso.position.set(0, 1.08, 0);
     group.add(head, torso);
     [
-      [-0.18, 1.12, skin],
-      [0.18, 1.12, skin],
-      [-0.09, 0.48, pants],
-      [0.09, 0.48, pants],
+      [-0.24, 1.08, skin],
+      [0.24, 1.08, skin],
+      [-0.12, 0.42, pants],
+      [0.12, 0.42, pants],
     ].forEach(([x, y, material]) => {
-      const limb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 0.14), material as THREE.Material);
+      const limb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.18), material as THREE.Material);
       limb.position.set(x as number, y as number, 0);
+      limb.frustumCulled = false;
       group.add(limb);
     });
+    [head, torso].forEach((part) => {
+      part.frustumCulled = false;
+    });
+    group.frustumCulled = false;
     return group;
   }
 
@@ -1995,7 +2150,9 @@ export class Game {
       health: this.player.state.health,
       hunger: this.player.state.hunger,
       targetedBlockName: this.targetHit ? BLOCK_DEFS[this.targetHit.block].name : null,
-      targetedMobName: this.targetedMob?.name ?? null,
+      targetedMobName:
+        this.targetedMob?.name ??
+        (this.targetedRemotePlayerId ? String(this.remotePlayers.get(this.targetedRemotePlayerId)?.userData.playerName ?? "Player") : null),
       targetedPosition: this.targetHit
         ? `${this.targetHit.position.x}, ${this.targetHit.position.y}, ${this.targetHit.position.z}`
         : null,
