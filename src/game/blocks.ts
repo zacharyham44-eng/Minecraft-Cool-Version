@@ -231,6 +231,7 @@ const defs: Record<BlockId, BlockDefinition> = {
     drops: BlockId.Apple,
     color: "#d53b3b",
     textures: { top: "apple", bottom: "apple", side: "apple" },
+    foodValue: 5,
   }),
   [BlockId.CoalOre]: def({
     id: BlockId.CoalOre,
